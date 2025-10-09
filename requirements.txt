@@ -1,15 +1,15 @@
-# ---- PyTorch CPU-only (Python 3.13 compatible) ----
-torch==2.3.1
-torchvision==0.18.1
-torchaudio==2.3.1
+# ---- PyTorch CPU-only (Python 3.10) ----
+torch==2.2.2
+torchvision==0.17.2
+torchaudio==2.2.2
 -f https://download.pytorch.org/whl/cpu
 
-# ---- PyTorch Geometric (compatible with torch 2.3.1) ----
-torch-geometric==2.5.3
+# ---- PyTorch Geometric ----
+torch-geometric==2.5.2
 torch-scatter==2.1.2
 torch-sparse==0.6.18
 torch-cluster==1.6.3
--f https://data.pyg.org/whl/torch-2.3.1%2Bcpu.html
+-f https://data.pyg.org/whl/torch-2.2.2%2Bcpu.html
 
 # ---- ML + Data ----
 pandas==2.2.2
