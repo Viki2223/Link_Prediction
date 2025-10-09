@@ -7,16 +7,74 @@ from torch.nn.modules.module import Module
 from torch_geometric.nn import MessagePassing
 from torch_geometric.utils import add_self_loops, degree
 from torch_scatter import scatter_add
-from sklearn.metrics import roc_auc_score, average_precision_score
+from sklearn.metrics import roc_auc_score, average_precision_score, precision_score, recall_score, accuracy_score, f1_score
 from tqdm import tqdm
 import numpy as np
-from data.structural_features import compute_anchor_features, compute_cn_hi
+
+def compute_anchor_features(edge_index, num_nodes, anchors=10):
+    """Computes Anchor Features using shortest path distances."""
+    from torch_geometric.utils import to_networkx
+    from torch_geometric.data import Data
+    import networkx as nx
+    import random
+    
+    # Set random seeds for reproducibility
+    random.seed(42)
+    np.random.seed(42)
+    torch.manual_seed(42)
+    
+    anchor_features = torch.zeros((num_nodes, anchors))
+    
+    # Create graph from edge index
+    data = Data(edge_index=edge_index, num_nodes=num_nodes)
+    G = to_networkx(data, to_undirected=True)
+    
+    available_nodes = list(G.nodes())
+    if len(available_nodes) < anchors:
+        anchors = len(available_nodes)
+    
+    if anchors == 0:
+        return torch.zeros((num_nodes, 1))  # Edge case
+    
+    anchor_features = torch.zeros((num_nodes, anchors))
+    
+    # Choose anchor nodes (random sampling)
+    anchor_nodes = torch.tensor(random.sample(available_nodes, anchors))
+    
+    for i, anchor in enumerate(anchor_nodes):
+        # Calculate shortest path distances from anchor to all nodes
+        try:
+            distances = nx.single_source_shortest_path_length(G, anchor.item())
+            for node, dist in distances.items():
+                if node < num_nodes:  # Safety check
+                    anchor_features[node, i] = 1.0 / (1.0 + dist)  # Inverse distance
+        except:
+            # If anchor is disconnected, use zero features
+            continue
+    
+    return anchor_features
+
+def compute_cn_hi(edge_index, num_nodes):
+    """Computes Common Neighbors and Hub Index features for nodes."""
+    # Create adjacency matrix
+    adj = torch.zeros(num_nodes, num_nodes)
+    adj[edge_index[0], edge_index[1]] = 1
+    
+    # Common Neighbors: sum of neighbors' degrees
+    degrees = torch.sum(adj, dim=1)
+    cn_features = torch.mm(adj, degrees.unsqueeze(1))  # [num_nodes, 1]
+    
+    # Hub Index: node degree normalized by max degree
+    max_degree = torch.max(degrees) + 1e-8  # Avoid division by zero
+    hi_features = (degrees / max_degree).unsqueeze(1)  # [num_nodes, 1]
+    
+    # Combine features
+    cn_hi_features = torch.cat([cn_features, hi_features], dim=1)
+    
+    return cn_hi_features
 
 class GraphConvolution(Module):
-    """
-    Simple GCN layer, similar to https://arxiv.org/abs/1609.02907
-    """
-
+    """Simple GCN layer, similar to https://arxiv.org/abs/1609.02907"""
     def __init__(self, in_features, out_features, bias=True):
         super(GraphConvolution, self).__init__()
         self.in_features = in_features
@@ -42,16 +100,10 @@ class GraphConvolution(Module):
         else:
             return output
 
-    def __repr__(self):
-        return self.__class__.__name__ + ' (' \
-               + str(self.in_features) + ' -> ' \
-               + str(self.out_features) + ')'
-
 class HetGCNConv(MessagePassing):
-    def __init__(self, in_channels, out_channels, num_types, num_relations, 
+    def __init__(self, in_channels, out_channels, num_types, num_relations,
                  aggr='add', bias=True, **kwargs):
         super(HetGCNConv, self).__init__(aggr=aggr, **kwargs)
-        
         self.in_channels = in_channels
         self.out_channels = out_channels
         self.num_types = num_types
@@ -59,7 +111,7 @@ class HetGCNConv(MessagePassing):
         
         # Type-specific transformations
         self.type_lin = nn.ModuleList([
-            nn.Linear(in_channels, out_channels, bias=False) 
+            nn.Linear(in_channels, out_channels, bias=False)
             for _ in range(num_types)
         ])
         
@@ -73,7 +125,7 @@ class HetGCNConv(MessagePassing):
             self.bias = Parameter(torch.Tensor(out_channels))
         else:
             self.register_parameter('bias', None)
-            
+        
         self.reset_parameters()
 
     def reset_parameters(self):
@@ -119,13 +171,10 @@ class HetGCNConv(MessagePassing):
         return aggr_out
 
 class TriHetGCN(nn.Module):
-    """
-    TriHetGCN: Heterogeneous Graph Convolutional Network with Triple attention mechanism
-    """
-    def __init__(self, in_channels, hidden_channels, out_channels, num_anchors=10, 
+    """TriHetGCN: Heterogeneous Graph Convolutional Network with Triple attention mechanism"""
+    def __init__(self, in_channels, hidden_channels, out_channels, num_anchors=10,
                  dropout=0.4, num_layers=2):
         super(TriHetGCN, self).__init__()
-        
         self.num_anchors = num_anchors
         self.dropout = dropout
         self.num_layers = num_layers
@@ -146,7 +195,7 @@ class TriHetGCN(nn.Module):
         self.convs = nn.ModuleList()
         
         # First layer
-        self.convs.append(HetGCNConv(in_channels, hidden_channels, 
+        self.convs.append(HetGCNConv(in_channels, hidden_channels,
                                    num_types=2, num_relations=2))
         
         # Hidden layers
@@ -160,7 +209,7 @@ class TriHetGCN(nn.Module):
                                        num_types=2, num_relations=2))
         
         # Attention mechanism
-        self.attention = nn.MultiheadAttention(out_channels, num_heads=4, 
+        self.attention = nn.MultiheadAttention(out_channels, num_heads=4,
                                              dropout=dropout)
         
         # Normalization layers
@@ -170,7 +219,7 @@ class TriHetGCN(nn.Module):
         ])
         
         self.dropout_layer = nn.Dropout(dropout)
-        
+
     def forward(self, x, edge_index):
         num_nodes = x.size(0)
         
@@ -185,7 +234,6 @@ class TriHetGCN(nn.Module):
         x = self.feature_preprocessor(enhanced_x)
         
         # Determine node types (assume bipartite: users=0, items=1)
-        # This is a simplified assumption - you may need to adjust based on your data
         num_users = getattr(self, 'num_users', num_nodes // 2)
         node_type = torch.cat([
             torch.zeros(num_users, dtype=torch.long, device=x.device),
@@ -211,7 +259,7 @@ class TriHetGCN(nn.Module):
         return x
 
 def evaluate_model(encoder, predictor, data, device):
-    """Evaluate model on given data"""
+    """Evaluate model on given data with comprehensive metrics"""
     encoder.eval()
     predictor.eval()
     
@@ -234,13 +282,28 @@ def evaluate_model(encoder, predictor, data, device):
             torch.zeros(neg_pred.size(0))
         ], dim=0).cpu().numpy()
         
+        # Calculate AUC and AP
         auc = roc_auc_score(y, pred)
         ap = average_precision_score(y, pred)
         
-    return auc, ap
+        # Calculate precision, recall, accuracy, and F1-score (using 0.5 threshold)
+        pred_binary = (pred >= 0.5).astype(int)
+        precision = precision_score(y, pred_binary) * 100
+        recall = recall_score(y, pred_binary) * 100
+        accuracy = accuracy_score(y, pred_binary) * 100
+        f1 = f1_score(y, pred_binary) * 100
+        
+        return {
+            'auc': auc,
+            'ap': ap,
+            'precision': precision,
+            'recall': recall,
+            'accuracy': accuracy,
+            'f1_score': f1
+        }
 
-def run_experiment(model_name, encoder, predictor, train_data, val_data, test_data, 
-                   device, params, num_epochs):
+def run_experiment(model_name, encoder, predictor, train_data, val_data, test_data,
+                  device, params, num_epochs):
     """Run training experiment for a model"""
     
     # Set num_users for TriHetGCN if available
@@ -266,7 +329,6 @@ def run_experiment(model_name, encoder, predictor, train_data, val_data, test_da
     for epoch in pbar:
         encoder.train()
         predictor.train()
-        
         optimizer.zero_grad()
         
         # Forward pass
@@ -284,7 +346,9 @@ def run_experiment(model_name, encoder, predictor, train_data, val_data, test_da
         
         # Validation evaluation (every 10 epochs)
         if (epoch + 1) % 10 == 0:
-            val_auc, val_ap = evaluate_model(encoder, predictor, val_data, device)
+            val_metrics = evaluate_model(encoder, predictor, val_data, device)
+            val_auc = val_metrics['auc']
+            val_ap = val_metrics['ap']
             
             if val_auc > best_val_auc:
                 best_val_auc = val_auc
@@ -302,7 +366,7 @@ def run_experiment(model_name, encoder, predictor, train_data, val_data, test_da
     encoder.load_state_dict(best_encoder_state)
     predictor.load_state_dict(best_predictor_state)
     
-    test_auc, test_ap = evaluate_model(encoder, predictor, test_data, device)
+    test_metrics = evaluate_model(encoder, predictor, test_data, device)
     
     # Create combined model for saving
     class CombinedModel(nn.Module):
@@ -319,8 +383,12 @@ def run_experiment(model_name, encoder, predictor, train_data, val_data, test_da
     
     return {
         'model': combined_model,
-        'test_auc': test_auc,
-        'test_ap': test_ap,
+        'test_auc': test_metrics['auc'],
+        'test_ap': test_metrics['ap'],
+        'test_precision': test_metrics['precision'],
+        'test_recall': test_metrics['recall'],
+        'test_accuracy': test_metrics['accuracy'],
+        'test_f1': test_metrics['f1_score'],
         'loss_history': loss_history,
         'best_val_auc': best_val_auc
     }

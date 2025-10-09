@@ -16,16 +16,15 @@ def create_sample_ml1m_data():
     num_items = 300  # Reduced for demo
     sparsity = 0.05  # 5% of entries will have ratings
     
-    print(f"   👥 Users: {num_users}")
-    print(f"   🎬 Items: {num_items}")
-    print(f"   📈 Sparsity: {sparsity*100}%")
+    print(f"  👥 Users: {num_users}")
+    print(f"  🎬 Items: {num_items}")
+    print(f"  📈 Sparsity: {sparsity*100}%")
     
     # Create training data (80% of total ratings)
     train_matrix = np.zeros((num_users, num_items))
     
     # Generate random ratings (1-5 scale, but we'll use binary for link prediction)
     num_train_ratings = int(num_users * num_items * sparsity * 0.8)
-    
     for _ in range(num_train_ratings):
         user = np.random.randint(0, num_users)
         item = np.random.randint(0, num_items)
@@ -35,7 +34,6 @@ def create_sample_ml1m_data():
     # Create test data (20% of total ratings)
     test_matrix = np.zeros((num_users, num_items))
     num_test_ratings = int(num_users * num_items * sparsity * 0.2)
-    
     for _ in range(num_test_ratings):
         user = np.random.randint(0, num_users)
         item = np.random.randint(0, num_items)
@@ -55,18 +53,18 @@ def create_sample_ml1m_data():
     train_df.to_excel('data/ml1m_train_d.xlsx', index=False, header=False)
     test_df.to_excel('data/ml1m_test_d.xlsx', index=False, header=False)
     
-    print("   ✅ Training data saved to 'data/ml1m_train_d.xlsx'")
-    print("   ✅ Test data saved to 'data/ml1m_test_d.xlsx'")
+    print("  ✅ Training data saved to 'data/ml1m_train_d.xlsx'")
+    print("  ✅ Test data saved to 'data/ml1m_test_d.xlsx'")
     
     # Print statistics
     train_nonzero = np.count_nonzero(train_matrix)
     test_nonzero = np.count_nonzero(test_matrix)
     
     print(f"\n📊 Dataset Statistics:")
-    print(f"   🎯 Training ratings: {train_nonzero}")
-    print(f"   🎯 Test ratings: {test_nonzero}")
-    print(f"   📈 Training sparsity: {(train_nonzero / (num_users * num_items)) * 100:.2f}%")
-    print(f"   📈 Test sparsity: {(test_nonzero / (num_users * num_items)) * 100:.2f}%")
+    print(f"  🎯 Training ratings: {train_nonzero}")
+    print(f"  🎯 Test ratings: {test_nonzero}")
+    print(f"  📈 Training sparsity: {(train_nonzero / (num_users * num_items)) * 100:.2f}%")
+    print(f"  📈 Test sparsity: {(test_nonzero / (num_users * num_items)) * 100:.2f}%")
 
 if __name__ == "__main__":
     create_sample_ml1m_data()

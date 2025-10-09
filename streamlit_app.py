@@ -2,6 +2,8 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import torch
+import matplotlib
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import seaborn as sns
 import plotly.express as px
@@ -13,41 +15,67 @@ from datetime import datetime
 
 # Set page config
 st.set_page_config(
-    page_title="GNN vs TriHetGCN Comparison",
+    page_title="GNN vs TriHetGCN Comparison", 
     page_icon="🧠",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
-# Custom CSS for better styling
+# Enhanced CSS with black text for metric cards
 st.markdown("""
 <style>
-    .main-header {
-        font-size: 2.5rem;
-        color: #1f77b4;
-        text-align: center;
-        margin-bottom: 2rem;
+    .main > div {
+        padding-top: 2rem;
     }
     
-    .metric-card {
-        background-color: #f0f2f6;
+    .stMetric {
+        background-color: #ffffff !important;
+        border: 2px solid #e1e5e9 !important;
         padding: 1rem;
-        border-radius: 10px;
-        border-left: 5px solid #1f77b4;
+        border-radius: 0.5rem;
+        margin: 0.5rem 0;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
     }
     
-    .success-card {
-        background-color: #d4edda;
-        padding: 1rem;
-        border-radius: 10px;
-        border-left: 5px solid #28a745;
+    .stMetric > div {
+        color: #000000 !important;
     }
     
-    .info-card {
-        background-color: #d1ecf1;
-        padding: 1rem;
-        border-radius: 10px;
-        border-left: 5px solid #17a2b8;
+    .stMetric label {
+        color: #000000 !important;
+        font-weight: bold !important;
+        font-size: 0.9rem !important;
+    }
+    
+    .stMetric [data-testid="metric-value"] {
+        color: #000000 !important;
+        font-size: 1.5rem !important;
+        font-weight: bold !important;
+    }
+    
+    .stMetric [data-testid="metric-delta"] {
+        color: #2e7d32 !important;
+    }
+    
+    .training-results * {
+        color: #000000 !important;
+    }
+    
+    .training-results h2, .training-results h3 {
+        color: #000000 !important;
+        font-weight: bold !important;
+    }
+    
+    .stError {
+        background-color: #fee2e2 !important;
+        border: 2px solid #ef4444 !important;
+        color: #991b1b !important;
+    }
+    
+    .stInfo {
+        background-color: #dbeafe !important;
+        border: 2px solid #3b82f6 !important;
+        color: #1e3a8a !important;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -55,51 +83,76 @@ st.markdown("""
 def load_models_and_run():
     """Load models and run experiments"""
     try:
-        # Import your modules
         from models.gnn import GCNEncoder, LinkPredictor
         from models.trihetgcn import TriHetGCN, run_experiment
-        from data.load_dataset_excel import load_ml1m_data_excel
+        from data.load_dataset_excel import load_ml1m_data_excel_actual
         from utils.utils import save_model
-        
         return True
     except ImportError as e:
         st.error(f"Error importing modules: {e}")
         return False
 
+def check_actual_dataset_files():
+    """Check if actual dataset files exist - WSL compatible"""
+    possible_paths = [
+        # WSL path (PRIMARY)
+        '/mnt/c/Users/KIIT/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data',
+        # Native Linux path (fallback)
+        '/home/kiit/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data',
+    ]
+    
+    for base_path in possible_paths:
+        for ext in ['.xls', '.csv']:
+            train_file = os.path.join(base_path, f'ml1m_train_d{ext}')
+            test_file = os.path.join(base_path, f'ml1m_test_d{ext}')
+            
+            if os.path.exists(train_file) and os.path.exists(test_file):
+                return True, train_file, test_file, base_path
+    
+    return False, None, None, None
+
 def create_comparison_chart(results):
     """Create interactive comparison charts"""
-    # Prepare data
     models = list(results.keys())
     auc_scores = [results[model]['test_auc'] * 100 for model in models]
     ap_scores = [results[model]['test_ap'] * 100 for model in models]
+    precision_scores = [results[model]['test_precision'] for model in models]
+    recall_scores = [results[model]['test_recall'] for model in models]
+    accuracy_scores = [results[model]['test_accuracy'] for model in models]
+    f1_scores = [results[model]['test_f1'] for model in models]
     
-    # Create subplots
     fig = make_subplots(
-        rows=1, cols=2,
-        subplot_titles=('AUC Scores (%)', 'AP Scores (%)'),
-        specs=[[{"type": "bar"}, {"type": "bar"}]]
+        rows=2, cols=3,
+        subplot_titles=('AUC Scores (%)', 'AP Scores (%)', 'Precision (%)', 
+                       'Recall (%)', 'Accuracy (%)', 'F1-Score (%)'),
+        specs=[[{"type": "bar"}, {"type": "bar"}, {"type": "bar"}],
+               [{"type": "bar"}, {"type": "bar"}, {"type": "bar"}]]
     )
     
-    # AUC chart
-    fig.add_trace(
-        go.Bar(x=models, y=auc_scores, name='AUC', 
-               marker_color='#1f77b4', text=[f'{score:.2f}%' for score in auc_scores],
-               textposition='outside'),
-        row=1, col=1
-    )
+    colors = ['#1f77b4', '#ff7f0e']
     
-    # AP chart
-    fig.add_trace(
-        go.Bar(x=models, y=ap_scores, name='AP',
-               marker_color='#ff7f0e', text=[f'{score:.2f}%' for score in ap_scores],
-               textposition='outside'),
-        row=1, col=2
-    )
+    traces_data = [
+        (auc_scores, colors[0], 1, 1, 'AUC'),
+        (ap_scores, colors[1], 1, 2, 'AP'),
+        (precision_scores, '#2ca02c', 1, 3, 'Precision'),
+        (recall_scores, '#d62728', 2, 1, 'Recall'),
+        (accuracy_scores, '#9467bd', 2, 2, 'Accuracy'),
+        (f1_scores, '#8c564b', 2, 3, 'F1-Score')
+    ]
+    
+    for scores, color, row, col, name in traces_data:
+        fig.add_trace(
+            go.Bar(x=models, y=scores, name=name,
+                   marker_color=color,
+                   text=[f'{score:.2f}%' for score in scores],
+                   textposition='outside'),
+            row=row, col=col
+        )
     
     fig.update_layout(
-        title_text="Model Performance Comparison",
+        title_text="Comprehensive Model Performance Comparison (Actual Dataset)",
         title_x=0.5,
-        height=500,
+        height=600,
         showlegend=False
     )
     
@@ -122,9 +175,9 @@ def create_loss_curve(results):
             ))
     
     fig.update_layout(
-        title="Training Loss Curves",
+        title="Training Loss Curves (Actual Dataset)",
         xaxis_title="Epoch",
-        yaxis_title="Loss",
+        yaxis_title="Loss", 
         height=400,
         hovermode='x unified'
     )
@@ -132,38 +185,53 @@ def create_loss_curve(results):
     return fig
 
 def run_training_experiment():
-    """Run the actual training experiment"""
+    """Run the actual training experiment on real dataset"""
     progress_bar = st.progress(0)
     status_text = st.empty()
     
     try:
-        # Setup
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         SEED = 42
         torch.manual_seed(SEED)
         np.random.seed(SEED)
         
-        status_text.text("🔧 Setting up experiment...")
+        status_text.text("🔧 Setting up experiment with actual dataset...")
         progress_bar.progress(10)
         
-        # Load data
-        status_text.text("📂 Loading Excel datasets...")
-        from data.load_dataset_excel import load_ml1m_data_excel
+        files_exist, train_file, test_file, found_path = check_actual_dataset_files()
         
+        if not files_exist:
+            st.error("""
+            ❌ **Actual dataset files not found!**
+            
+            Please place your files at one of these locations:
+            - /mnt/c/Users/KIIT/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data/ml1m_train_d.xls
+            - /mnt/c/Users/KIIT/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data/ml1m_test_d.xls
+            
+            Or CSV format (.csv extension)
+            """)
+            return None
+        
+        status_text.text(f"📂 Loading dataset from: {found_path}...")
         try:
-            train_data, val_data, test_data = load_ml1m_data_excel('data/ml1m_train_d.xlsx', 'data/ml1m_test_d.xlsx')
+            from data.load_dataset_excel import load_ml1m_data_excel_actual
+            train_data, val_data, test_data = load_ml1m_data_excel_actual()
             progress_bar.progress(30)
             
             train_data = train_data.to(device)
             val_data = val_data.to(device) 
             test_data = test_data.to(device)
             
-        except FileNotFoundError:
-            st.error("❌ Excel files 'ml1m_train_d.xlsx' and 'ml1m_test_d.xlsx' not found in data/ directory!")
-            st.info("Please upload the required Excel files or run create_sample_data.py")
+            st.success(f"✅ Successfully loaded actual dataset from {found_path}!")
+            
+        except FileNotFoundError as e:
+            st.error(f"❌ Dataset files not found: {str(e)}")
+            return None
+            
+        except Exception as e:
+            st.error(f"❌ Error loading dataset: {str(e)}")
             return None
         
-        # Model setup
         status_text.text("🧠 Initializing models...")
         from models.gnn import GCNEncoder, LinkPredictor
         from models.trihetgcn import TriHetGCN, run_experiment
@@ -171,7 +239,7 @@ def run_training_experiment():
         in_channels = train_data.x.shape[1]
         HIDDEN_CHANNELS = 64
         OUT_CHANNELS = 32
-        NUM_EPOCHS = 50  # Reduced for demo
+        NUM_EPOCHS = 50
         
         params = {
             "GCN": {"lr": 0.005, "weight_decay": 5e-4},
@@ -180,10 +248,8 @@ def run_training_experiment():
         
         progress_bar.progress(40)
         
-        # Initialize models
         gcn_encoder = GCNEncoder(in_channels, HIDDEN_CHANNELS, OUT_CHANNELS).to(device)
-        trihetgcn_encoder = TriHetGCN(in_channels, HIDDEN_CHANNELS, OUT_CHANNELS, 
-                                      num_anchors=10).to(device)
+        trihetgcn_encoder = TriHetGCN(in_channels, HIDDEN_CHANNELS, OUT_CHANNELS, num_anchors=10).to(device)
         
         models_to_run = {
             "GCN": (gcn_encoder, params["GCN"]),
@@ -192,9 +258,8 @@ def run_training_experiment():
         
         final_results = {}
         
-        # Train models
         for i, (model_name, (encoder, model_params)) in enumerate(models_to_run.items()):
-            status_text.text(f"🎯 Training {model_name} model...")
+            status_text.text(f"🎯 Training {model_name}... (This may take several minutes)")
             progress_bar.progress(50 + i * 25)
             
             link_predictor = LinkPredictor(OUT_CHANNELS, HIDDEN_CHANNELS, 1).to(device)
@@ -214,6 +279,10 @@ def run_training_experiment():
             final_results[model_name] = {
                 'test_auc': result['test_auc'],
                 'test_ap': result['test_ap'],
+                'test_precision': result['test_precision'],
+                'test_recall': result['test_recall'],
+                'test_accuracy': result['test_accuracy'],
+                'test_f1': result['test_f1'],
                 'loss_history': result['loss_history']
             }
         
@@ -227,143 +296,235 @@ def run_training_experiment():
         
     except Exception as e:
         st.error(f"❌ Error during training: {str(e)}")
+        import traceback
+        st.error(traceback.format_exc())
         return None
 
 def main():
-    # Header
-    st.markdown('<h1 class="main-header">🧠 GNN vs TriHetGCN Comparison Dashboard</h1>', 
-                unsafe_allow_html=True)
+    st.markdown("""
+    <div style='text-align: center'>
+        <h1>🧠 GNN vs TriHetGCN Comparison Dashboard</h1>
+        <p>Interactive comparison of Graph Neural Networks for Link Prediction on <strong>Actual MovieLens Dataset</strong></p>
+    </div>
+    """, unsafe_allow_html=True)
     
-    # Sidebar
-    st.sidebar.header("🎮 Control Panel")
+    st.sidebar.title("🎛️ Controls")
     
-    # File upload section
-    st.sidebar.subheader("📁 Dataset Files")
-    train_file = st.sidebar.file_uploader("Upload training Excel file", type=['xlsx'], key="train")
-    test_file = st.sidebar.file_uploader("Upload test Excel file", type=['xlsx'], key="test")
+    files_exist, train_file, test_file, found_path = check_actual_dataset_files()
     
-    if train_file and test_file:
-        # Create data directory if it doesn't exist
-        os.makedirs('data', exist_ok=True)
+    if not files_exist:
+        st.sidebar.error("❌ Actual Dataset Not Found")
+        st.sidebar.markdown("""
+        **Required Files:**
+        - ml1m_train_d.xls (or .csv)
+        - ml1m_test_d.xls (or .csv)
         
-        # Save uploaded files
-        with open("data/ml1m_train_d.xlsx", "wb") as f:
-            f.write(train_file.read())
-        with open("data/ml1m_test_d.xlsx", "wb") as f:
-            f.write(test_file.read())
-        
-        st.sidebar.success("✅ Files uploaded successfully!")
+        **WSL Path (Primary):**
+        ```
+        /mnt/c/Users/KIIT/Documents/Research_Machine_Learning/
+        Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data/
+        ```
+        """)
+    else:
+        st.sidebar.success("✅ Actual Dataset Found")
+        st.sidebar.markdown(f"""
+        **Location:** {found_path}
+        **Files:**
+        - ✓ {os.path.basename(train_file)}
+        - ✓ {os.path.basename(test_file)}
+        """)
     
-    # Main content
-    col1, col2, col3 = st.columns([1, 2, 1])
+    if not load_models_and_run():
+        st.stop()
     
-    with col2:
-        if st.button("🚀 Start Model Training", type="primary", use_container_width=True):
-            if not (os.path.exists("data/ml1m_train_d.xlsx") and os.path.exists("data/ml1m_test_d.xlsx")):
-                st.error("❌ Please upload the required Excel files first or run create_sample_data.py!")
-                return
-                
-            st.markdown("---")
+    st.sidebar.subheader("🚀 Training")
+    
+    if files_exist:
+        if st.sidebar.button("▶️ Start Training", type="primary"):
+            st.session_state.training_results = None
             
-            # Run experiment
-            with st.spinner("Training models... This may take a few minutes."):
+            with st.spinner("Training models... This may take several minutes"):
                 results = run_training_experiment()
-            
+                
             if results:
-                st.success("🎉 Training completed successfully!")
-                
-                # Display results
-                st.markdown("## 📊 Results Summary")
-                
-                # Metrics cards
-                col1, col2 = st.columns(2)
-                
-                with col1:
-                    st.markdown('<div class="metric-card">', unsafe_allow_html=True)
-                    st.markdown("### 🎯 GCN Results")
-                    st.metric("AUC", f"{results['GCN']['test_auc']*100:.2f}%")
-                    st.metric("AP", f"{results['GCN']['test_ap']*100:.2f}%")
-                    st.markdown('</div>', unsafe_allow_html=True)
-                
-                with col2:
-                    st.markdown('<div class="metric-card">', unsafe_allow_html=True)
-                    st.markdown("### 🚀 TriHetGCN Results")
-                    st.metric("AUC", f"{results['TriHetGCN']['test_auc']*100:.2f}%")
-                    st.metric("AP", f"{results['TriHetGCN']['test_ap']*100:.2f}%")
-                    st.markdown('</div>', unsafe_allow_html=True)
-                
-                # Performance comparison
-                st.markdown("## 📈 Performance Analysis")
-                
-                gcn_auc = results['GCN']['test_auc'] * 100
-                tri_auc = results['TriHetGCN']['test_auc'] * 100
-                gcn_ap = results['GCN']['test_ap'] * 100
-                tri_ap = results['TriHetGCN']['test_ap'] * 100
-                
-                if tri_auc > gcn_auc:
-                    improvement = tri_auc - gcn_auc
-                    st.markdown(f'<div class="success-card">🏆 TriHetGCN outperforms GCN by <strong>{improvement:.2f}%</strong> in AUC</div>', 
-                              unsafe_allow_html=True)
-                else:
-                    improvement = gcn_auc - tri_auc
-                    st.markdown(f'<div class="success-card">🏆 GCN outperforms TriHetGCN by <strong>{improvement:.2f}%</strong> in AUC</div>', 
-                              unsafe_allow_html=True)
-                
-                # Charts
-                st.markdown("## 📊 Visual Comparison")
-                
-                # Bar charts
-                fig_comparison = create_comparison_chart(results)
-                st.plotly_chart(fig_comparison, use_container_width=True)
-                
-                # Loss curves
-                fig_loss = create_loss_curve(results)
-                st.plotly_chart(fig_loss, use_container_width=True)
-                
-                # Results table
-                st.markdown("## 📋 Detailed Results Table")
-                
-                results_df = pd.DataFrame({
-                    'Model': ['GCN', 'TriHetGCN'],
-                    'AUC (%)': [f"{results['GCN']['test_auc']*100:.2f}", 
-                               f"{results['TriHetGCN']['test_auc']*100:.2f}"],
-                    'AP (%)': [f"{results['GCN']['test_ap']*100:.2f}", 
-                              f"{results['TriHetGCN']['test_ap']*100:.2f}"]
-                })
-                
-                st.dataframe(results_df, use_container_width=True)
-                
-                # Download results
-                csv = results_df.to_csv(index=False)
-                st.download_button(
-                    label="📥 Download Results as CSV",
-                    data=csv,
-                    file_name=f"model_comparison_results_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-                    mime='text/csv'
-                )
+                st.session_state.training_results = results
+                st.success("✅ Training completed successfully!")
+            else:
+                st.error("❌ Training failed!")
+    else:
+        st.sidebar.button("▶️ Cannot Train - Missing Dataset", disabled=True)
     
-    # Info section
-    st.markdown("---")
-    st.markdown("## ℹ️ About This Application")
+    if st.sidebar.button("🗑️ Clear Results"):
+        st.session_state.training_results = None
+        st.rerun()
     
-    col1, col2 = st.columns(2)
+    if hasattr(st.session_state, 'training_results') and st.session_state.training_results:
+        results = st.session_state.training_results
+        
+        st.markdown("---")
+        st.markdown('<div class="training-results">', unsafe_allow_html=True)
+        st.markdown("## 📊 Training Results")
+        
+        st.info("🎯 **Results from training on your actual MovieLens dataset**")
+        
+        col1, col2, col3, col4, col5, col6 = st.columns(6)
+        
+        gcn_results = results['GCN']
+        tri_results = results['TriHetGCN']
+        
+        metrics = [
+            ("AUC", gcn_results['test_auc']*100, tri_results['test_auc']*100),
+            ("AP", gcn_results['test_ap']*100, tri_results['test_ap']*100),
+            ("Precision", gcn_results['test_precision'], tri_results['test_precision']),
+            ("Recall", gcn_results['test_recall'], tri_results['test_recall']),
+            ("Accuracy", gcn_results['test_accuracy'], tri_results['test_accuracy']),
+            ("F1-Score", gcn_results['test_f1'], tri_results['test_f1'])
+        ]
+        
+        columns = [col1, col2, col3, col4, col5, col6]
+        
+        for (metric_name, gcn_val, tri_val), col in zip(metrics, columns):
+            with col:
+                st.markdown(f"""
+                <div style="background-color: white; border: 2px solid #1f77b4; border-radius: 8px; padding: 1rem; margin: 0.5rem 0;">
+                    <p style="color: black; font-weight: bold; margin: 0; font-size: 0.9rem;">GCN {metric_name}</p>
+                    <p style="color: black; font-weight: bold; font-size: 1.5rem; margin: 0;">{gcn_val:.2f}%</p>
+                </div>
+                """, unsafe_allow_html=True)
+                
+                st.markdown(f"""
+                <div style="background-color: white; border: 2px solid #ff7f0e; border-radius: 8px; padding: 1rem; margin: 0.5rem 0;">
+                    <p style="color: black; font-weight: bold; margin: 0; font-size: 0.9rem;">TriHetGCN {metric_name}</p>
+                    <p style="color: black; font-weight: bold; font-size: 1.5rem; margin: 0;">{tri_val:.2f}%</p>
+                </div>
+                """, unsafe_allow_html=True)
+        
+        st.markdown("### 📈 Performance Comparison")
+        comparison_chart = create_comparison_chart(results)
+        st.plotly_chart(comparison_chart, use_container_width=True)
+        
+        st.markdown("### 📉 Training Loss Curves")
+        loss_chart = create_loss_curve(results)
+        st.plotly_chart(loss_chart, use_container_width=True)
+        
+        st.markdown("### 📋 Detailed Results")
+        results_df = pd.DataFrame([
+            {
+                'Model': '🔵 GCN',
+                'AUC (%)': f"{gcn_results['test_auc']*100:.2f}%",
+                'AP (%)': f"{gcn_results['test_ap']*100:.2f}%",
+                'Precision (%)': f"{gcn_results['test_precision']:.2f}%",
+                'Recall (%)': f"{gcn_results['test_recall']:.2f}%",
+                'Accuracy (%)': f"{gcn_results['test_accuracy']:.2f}%",
+                'F1-Score (%)': f"{gcn_results['test_f1']:.2f}%"
+            },
+            {
+                'Model': '🟢 TriHetGCN', 
+                'AUC (%)': f"{tri_results['test_auc']*100:.2f}%",
+                'AP (%)': f"{tri_results['test_ap']*100:.2f}%",
+                'Precision (%)': f"{tri_results['test_precision']:.2f}%",
+                'Recall (%)': f"{tri_results['test_recall']:.2f}%",
+                'Accuracy (%)': f"{tri_results['test_accuracy']:.2f}%",
+                'F1-Score (%)': f"{tri_results['test_f1']:.2f}%"
+            }
+        ])
+        
+        st.dataframe(results_df, use_container_width=True, hide_index=True)
+        
+        st.markdown("### 🏆 Winner Analysis")
+        
+        gcn_wins = 0
+        tri_wins = 0
+        metrics_list = ['test_auc', 'test_ap', 'test_precision', 'test_recall', 'test_accuracy', 'test_f1']
+        metric_names = ['AUC', 'AP', 'Precision', 'Recall', 'Accuracy', 'F1-Score']
+        
+        winner_data = []
+        for metric, name in zip(metrics_list, metric_names):
+            gcn_val = gcn_results[metric] if metric in ['test_precision', 'test_recall', 'test_accuracy', 'test_f1'] else gcn_results[metric] * 100
+            tri_val = tri_results[metric] if metric in ['test_precision', 'test_recall', 'test_accuracy', 'test_f1'] else tri_results[metric] * 100
+            
+            if tri_val > gcn_val:
+                winner = "🟢 TriHetGCN"
+                winner_emoji = "🎯"
+                tri_wins += 1
+                improvement = tri_val - gcn_val
+            elif gcn_val > tri_val:
+                winner = "🔵 GCN"
+                winner_emoji = "🎯"
+                gcn_wins += 1
+                improvement = gcn_val - tri_val
+            else:
+                winner = "🤝 Tie"
+                winner_emoji = "⚖️"
+                improvement = 0
+            
+            winner_data.append({
+                'Metric': f"{winner_emoji} {name}",
+                'GCN': f"{gcn_val:.2f}%",
+                'TriHetGCN': f"{tri_val:.2f}%",
+                'Winner': winner,
+                'Improvement': f"+{improvement:.2f}%" if improvement > 0 else "0.00%"
+            })
+        
+        winner_df = pd.DataFrame(winner_data)
+        st.dataframe(winner_df, use_container_width=True, hide_index=True)
+        
+        if tri_wins > gcn_wins:
+            st.success(f"🏆 **Overall Winner: TriHetGCN** (wins in {tri_wins}/{len(metrics_list)} metrics)")
+        elif gcn_wins > tri_wins:
+            st.success(f"🏆 **Overall Winner: GCN** (wins in {gcn_wins}/{len(metrics_list)} metrics)")
+        else:
+            st.info("🤝 **It's a tie!** Both models perform equally well")
+        
+        st.markdown('</div>', unsafe_allow_html=True)
     
-    with col1:
-        st.markdown("""
-        ### 🎯 What it does:
-        - Loads Excel datasets (ml1m format)
-        - Trains GCN and TriHetGCN models
-        - Compares performance metrics
-        - Visualizes results with interactive charts
-        """)
-    
-    with col2:
-        st.markdown("""
-        ### 📊 Metrics Explained:
-        - **AUC**: Area Under ROC Curve (higher is better)
-        - **AP**: Average Precision (higher is better)
-        - Both metrics range from 0-100%
-        """)
+    else:
+        if files_exist:
+            st.info("👈 Click 'Start Training' in the sidebar to begin the experiment")
+        else:
+            st.error(f"""
+            ❌ **Cannot start training - Actual dataset files not found**
+            
+            **Required Files (WSL):**
+            - `ml1m_train_d.xls` or `ml1m_train_d.csv`
+            - `ml1m_test_d.xls` or `ml1m_test_d.csv`
+            
+            **Expected Location (WSL Primary Path):**
+            ```
+            /mnt/c/Users/KIIT/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data/
+            ```
+            
+            **Or Linux Path:**
+            ```
+            /home/kiit/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data/
+            ```
+            """)
+        
+        st.markdown("## ℹ️ Project Information")
+        
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            st.markdown("""
+            ### 🎯 Features
+            - Actual dataset loading from WSL paths
+            - Real-time training progress tracking
+            - Interactive visualizations
+            - Comprehensive metrics comparison
+            - Model performance analysis
+            - WSL/Ubuntu optimized
+            """)
+        
+        with col2:
+            st.markdown("""
+            ### 📊 Evaluation Metrics  
+            - **AUC**: Area Under ROC Curve (0-100%)
+            - **AP**: Average Precision (0-100%)
+            - **Precision**: Positive prediction accuracy (0-100%)
+            - **Recall**: True positive detection rate (0-100%)
+            - **Accuracy**: Overall prediction accuracy (0-100%)
+            - **F1-Score**: Harmonic mean (0-100%)
+            """)
 
 if __name__ == "__main__":
     main()

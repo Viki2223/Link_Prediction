@@ -23,7 +23,7 @@ def compute_anchor_features(edge_index, num_nodes, anchors=10):
     if len(available_nodes) < anchors:
         anchors = len(available_nodes)
     
-    if anchors == 0: 
+    if anchors == 0:
         return torch.zeros((num_nodes, 1))  # Edge case
     
     anchor_features = torch.zeros((num_nodes, anchors))
@@ -46,7 +46,6 @@ def compute_anchor_features(edge_index, num_nodes, anchors=10):
 
 def compute_cn_hi(edge_index, num_nodes):
     """Computes Common Neighbors and Hub Index features for nodes."""
-    
     # Create adjacency matrix
     adj = torch.zeros(num_nodes, num_nodes)
     adj[edge_index[0], edge_index[1]] = 1
@@ -55,7 +54,7 @@ def compute_cn_hi(edge_index, num_nodes):
     degrees = torch.sum(adj, dim=1)
     cn_features = torch.mm(adj, degrees.unsqueeze(1))  # [num_nodes, 1]
     
-    # Hub Index: node degree normalized by max degree  
+    # Hub Index: node degree normalized by max degree
     max_degree = torch.max(degrees) + 1e-8  # Avoid division by zero
     hi_features = (degrees / max_degree).unsqueeze(1)  # [num_nodes, 1]
     
