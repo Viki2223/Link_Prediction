@@ -2,9 +2,6 @@
 
 **TriHetGCN** (Triadic Closure — Heterogeneity — Harmony Graph Convolutional Network)  
 Implementation for link prediction on citation / small synthetic graphs with training, evaluation, and visualization utilities.
-
-> ⚠️ NOTE: This repository contains the TriHetGCN implementation and supporting utilities. It does **not** include multiple separate baseline model implementations. If you wish to compare with additional baselines (GCN, GAT, GraphSAGE, etc.), please add them to `model/` or update the `models` configuration.
-
 ---
 
 ## Table of Contents
