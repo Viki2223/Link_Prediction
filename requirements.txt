@@ -1,17 +1,17 @@
-# ---- PyTorch CPU-only (compatible with Python 3.13) ----
+# ---- PyTorch CPU-only (Python 3.13 compatible) ----
 torch==2.5.1
-torchvision==0.20.1
+torchvision==0.22.0
 torchaudio==2.5.1
 -f https://download.pytorch.org/whl/cpu
 
-# ---- PyTorch Geometric stack (CPU wheels for torch 2.5.1) ----
+# ---- PyTorch Geometric (match with torch 2.5.1 CPU) ----
 torch-geometric==2.5.3
 torch-scatter==2.1.2
 torch-sparse==0.6.18
 torch-cluster==1.6.3
 -f https://data.pyg.org/whl/torch-2.5.1%2Bcpu.html
 
-# ---- ML & data packages ----
+# ---- ML + Data ----
 pandas==2.2.2
 numpy==1.26.4
 scikit-learn==1.5.2
@@ -23,6 +23,6 @@ openpyxl==3.1.5
 xlrd==2.0.1
 networkx==3.3
 
-# ---- Streamlit & visualization ----
+# ---- Streamlit + Plotting ----
 streamlit==1.37.0
 plotly==5.24.1
