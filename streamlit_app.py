@@ -11,6 +11,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import os
 import time
+import gc
 from datetime import datetime
 
 # Set page config
@@ -80,6 +81,24 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+def log_memory_usage(stage=""):
+    """Log memory usage for debugging"""
+    try:
+        import psutil
+        process = psutil.Process()
+        memory_info = process.memory_info()
+        memory_mb = memory_info.rss / 1024 / 1024
+        st.write(f"🧠 Memory ({stage}): {memory_mb:.2f} MB")
+        return memory_mb
+    except:
+        return 0
+
+def clear_memory():
+    """Clear memory cache"""
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
 def load_models_and_run():
     """Load models and run experiments"""
     try:
@@ -95,15 +114,12 @@ def load_models_and_run():
 def check_actual_dataset_files():
     """Check if actual dataset files exist - Streamlit Cloud compatible"""
     possible_paths = [
-        # Relative paths for Streamlit Cloud (PRIMARY)
         './data',
         'data',
-        # Absolute path relative to current file
         os.path.join(os.path.dirname(__file__), 'data'),
     ]
     
     for base_path in possible_paths:
-        # Try CSV first (preferred for Streamlit), then Excel formats
         for ext in ['.csv', '.xls', '.xlsx']:
             train_file = os.path.join(base_path, f'ml1m_train_d{ext}')
             test_file = os.path.join(base_path, f'ml1m_test_d{ext}')
@@ -190,6 +206,7 @@ def run_training_experiment():
     """Run the actual training experiment on real dataset"""
     progress_bar = st.progress(0)
     status_text = st.empty()
+    memory_text = st.empty()
     
     try:
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -213,11 +230,17 @@ def run_training_experiment():
             The app will create sample data for demonstration.
             """)
         
+        # Log initial memory
+        log_memory_usage("Initial")
+        
         status_text.text(f"📂 Loading dataset from: {found_path if files_exist else 'Creating sample data'}...")
         try:
             from data.load_dataset_excel import load_ml1m_data_excel_actual
             train_data, val_data, test_data = load_ml1m_data_excel_actual()
             progress_bar.progress(30)
+            
+            # Log memory after data loading
+            log_memory_usage("After data loading")
             
             train_data = train_data.to(device)
             val_data = val_data.to(device) 
@@ -245,17 +268,21 @@ def run_training_experiment():
         in_channels = train_data.x.shape[1]
         HIDDEN_CHANNELS = 64
         OUT_CHANNELS = 32
-        NUM_EPOCHS = 50
+        NUM_EPOCHS = 30  # Reduced for faster training
         
+        # REDUCED PARAMETERS FOR MEMORY EFFICIENCY
         params = {
             "GCN": {"lr": 0.005, "weight_decay": 5e-4},
-            "TriHetGCN": {"lr": 0.001, "weight_decay": 1e-4, "num_anchors": 10},
+            "TriHetGCN": {"lr": 0.001, "weight_decay": 1e-4, "num_anchors": 5},  # Reduced from 10
         }
         
         progress_bar.progress(40)
         
         gcn_encoder = GCNEncoder(in_channels, HIDDEN_CHANNELS, OUT_CHANNELS).to(device)
-        trihetgcn_encoder = TriHetGCN(in_channels, HIDDEN_CHANNELS, OUT_CHANNELS, num_anchors=10).to(device)
+        trihetgcn_encoder = TriHetGCN(in_channels, HIDDEN_CHANNELS, OUT_CHANNELS, num_anchors=5).to(device)
+        
+        # Log memory after model initialization
+        log_memory_usage("After model init")
         
         models_to_run = {
             "GCN": (gcn_encoder, params["GCN"]),
@@ -268,35 +295,59 @@ def run_training_experiment():
             status_text.text(f"🎯 Training {model_name}... (This may take several minutes)")
             progress_bar.progress(50 + i * 25)
             
+            # Clear memory before each model
+            clear_memory()
+            log_memory_usage(f"Before {model_name} training")
+            
             link_predictor = LinkPredictor(OUT_CHANNELS, HIDDEN_CHANNELS, 1).to(device)
             
-            result = run_experiment(
-                model_name=model_name,
-                encoder=encoder,
-                predictor=link_predictor,
-                train_data=train_data,
-                val_data=val_data,
-                test_data=test_data,
-                device=device,
-                params=model_params,
-                num_epochs=NUM_EPOCHS
-            )
-            
-            final_results[model_name] = {
-                'test_auc': result['test_auc'],
-                'test_ap': result['test_ap'],
-                'test_precision': result['test_precision'],
-                'test_recall': result['test_recall'],
-                'test_accuracy': result['test_accuracy'],
-                'test_f1': result['test_f1'],
-                'loss_history': result['loss_history']
-            }
+            try:
+                result = run_experiment(
+                    model_name=model_name,
+                    encoder=encoder,
+                    predictor=link_predictor,
+                    train_data=train_data,
+                    val_data=val_data,
+                    test_data=test_data,
+                    device=device,
+                    params=model_params,
+                    num_epochs=NUM_EPOCHS
+                )
+                
+                final_results[model_name] = {
+                    'test_auc': result['test_auc'],
+                    'test_ap': result['test_ap'],
+                    'test_precision': result['test_precision'],
+                    'test_recall': result['test_recall'],
+                    'test_accuracy': result['test_accuracy'],
+                    'test_f1': result['test_f1'],
+                    'loss_history': result['loss_history']
+                }
+                
+                log_memory_usage(f"After {model_name} training")
+                
+            except RuntimeError as e:
+                if "out of memory" in str(e):
+                    st.error(f"❌ Out of memory while training {model_name}. Try reducing model size.")
+                    st.info("💡 Suggestions: Reduce num_anchors or hidden_channels")
+                else:
+                    st.error(f"❌ Runtime error in {model_name}: {str(e)}")
+                import traceback
+                st.error(traceback.format_exc())
+                return None
+                
+            except Exception as e:
+                st.error(f"❌ Error training {model_name}: {str(e)}")
+                import traceback
+                st.error(traceback.format_exc())
+                return None
         
         status_text.text("✅ Training completed!")
         progress_bar.progress(100)
         time.sleep(1)
         status_text.empty()
         progress_bar.empty()
+        memory_text.empty()
         
         return final_results
         
@@ -498,6 +549,7 @@ def main():
             - Comprehensive metrics comparison
             - Model performance analysis
             - Streamlit Cloud optimized
+            - Memory-efficient training
             """)
         
         with col2:
@@ -517,6 +569,8 @@ def main():
         2. **Without Data**: The app will automatically create sample data for demonstration
         3. Click **"Start Training"** in the sidebar to begin the experiment
         4. View comprehensive results including charts, metrics, and winner analysis
+        
+        **Note**: Training has been optimized for Streamlit Cloud with reduced epochs (30) and anchors (5) for memory efficiency.
         """)
 
 if __name__ == "__main__":
