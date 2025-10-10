@@ -25,7 +25,7 @@ class TriHetGCN(nn.Module):
         
         # Dropout for regularization
         self.dropout = nn.Dropout(0.3)
-        
+    
     def forward(self, x, edge_index):
         try:
             # First convolution
@@ -58,7 +58,7 @@ class TriHetGCN(nn.Module):
             raise e
 
 def train_one_epoch(model, predictor, data, optimizer, device):
-    """Train for one epoch with error handling"""
+    """Train for one epoch with error handling - FIXED VERSION"""
     try:
         model.train()
         predictor.train()
@@ -67,13 +67,32 @@ def train_one_epoch(model, predictor, data, optimizer, device):
         # Forward pass
         z = model(data.x, data.edge_index)
         
-        # Positive edges
-        pos_edge_index = data.pos_edge_label_index
-        pos_pred = predictor(z[pos_edge_index[0]], z[pos_edge_index[1]])
-        
-        # Negative edges
-        neg_edge_index = data.neg_edge_label_index
-        neg_pred = predictor(z[neg_edge_index[0]], z[neg_edge_index[1]])
+        # FIXED: Handle both split_labels=True and split_labels=False cases
+        if hasattr(data, 'pos_edge_label_index') and hasattr(data, 'neg_edge_label_index'):
+            # Case 1: split_labels=True (separate positive and negative edges)
+            pos_edge_index = data.pos_edge_label_index
+            neg_edge_index = data.neg_edge_label_index
+            
+            pos_pred = predictor(z[pos_edge_index[0]], z[pos_edge_index[1]])
+            neg_pred = predictor(z[neg_edge_index[0]], z[neg_edge_index[1]])
+            
+        elif hasattr(data, 'edge_label_index') and hasattr(data, 'edge_label'):
+            # Case 2: split_labels=False (combined edges with labels)
+            edge_index = data.edge_label_index
+            edge_labels = data.edge_label
+            
+            # Split edges based on labels
+            pos_mask = edge_labels == 1
+            neg_mask = edge_labels == 0
+            
+            pos_edge_index = edge_index[:, pos_mask]
+            neg_edge_index = edge_index[:, neg_mask]
+            
+            pos_pred = predictor(z[pos_edge_index[0]], z[pos_edge_index[1]])
+            neg_pred = predictor(z[neg_edge_index[0]], z[neg_edge_index[1]])
+            
+        else:
+            raise AttributeError("Data object must have either (pos_edge_label_index, neg_edge_label_index) or (edge_label_index, edge_label)")
         
         # Loss calculation
         pos_loss = F.binary_cross_entropy_with_logits(pos_pred, torch.ones_like(pos_pred))
@@ -102,18 +121,39 @@ def train_one_epoch(model, predictor, data, optimizer, device):
 
 @torch.no_grad()
 def evaluate(model, predictor, data, device):
-    """Evaluate model with error handling"""
+    """Evaluate model with error handling - FIXED VERSION"""
     try:
         model.eval()
         predictor.eval()
         
         z = model(data.x, data.edge_index)
         
-        pos_edge_index = data.pos_edge_label_index
-        neg_edge_index = data.neg_edge_label_index
-        
-        pos_pred = predictor(z[pos_edge_index[0]], z[pos_edge_index[1]])
-        neg_pred = predictor(z[neg_edge_index[0]], z[neg_edge_index[1]])
+        # FIXED: Handle both split_labels=True and split_labels=False cases
+        if hasattr(data, 'pos_edge_label_index') and hasattr(data, 'neg_edge_label_index'):
+            # Case 1: split_labels=True (separate positive and negative edges)
+            pos_edge_index = data.pos_edge_label_index
+            neg_edge_index = data.neg_edge_label_index
+            
+            pos_pred = predictor(z[pos_edge_index[0]], z[pos_edge_index[1]])
+            neg_pred = predictor(z[neg_edge_index[0]], z[neg_edge_index[1]])
+            
+        elif hasattr(data, 'edge_label_index') and hasattr(data, 'edge_label'):
+            # Case 2: split_labels=False (combined edges with labels)
+            edge_index = data.edge_label_index
+            edge_labels = data.edge_label
+            
+            # Split edges based on labels
+            pos_mask = edge_labels == 1
+            neg_mask = edge_labels == 0
+            
+            pos_edge_index = edge_index[:, pos_mask]
+            neg_edge_index = edge_index[:, neg_mask]
+            
+            pos_pred = predictor(z[pos_edge_index[0]], z[pos_edge_index[1]])
+            neg_pred = predictor(z[neg_edge_index[0]], z[neg_edge_index[1]])
+            
+        else:
+            raise AttributeError("Data object must have either (pos_edge_label_index, neg_edge_label_index) or (edge_label_index, edge_label)")
         
         pred = torch.cat([pos_pred, neg_pred], dim=0).cpu()
         y_true = torch.cat([
@@ -145,10 +185,9 @@ def evaluate(model, predictor, data, device):
             gc.collect()
         raise e
 
-def run_experiment(model_name, encoder, predictor, train_data, val_data, test_data, 
-                   device, params, num_epochs=30):
-    """Run training experiment with comprehensive error handling"""
-    
+def run_experiment(model_name, encoder, predictor, train_data, val_data, test_data,
+                  device, params, num_epochs=30):
+    """Run training experiment with comprehensive error handling - FIXED VERSION"""
     print(f"\n{'='*60}")
     print(f"Training {model_name}")
     print(f"{'='*60}")
@@ -175,7 +214,6 @@ def run_experiment(model_name, encoder, predictor, train_data, val_data, test_da
     best_model_state = None
     patience_counter = 0
     max_patience = 10
-    
     loss_history = []
     
     try:
