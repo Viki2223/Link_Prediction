@@ -134,11 +134,6 @@ def load_ml1m_data_excel_actual(train_file=None, test_file=None):
     try:
         print(" 📄 Reading data files...")
         
-<<<<<<< HEAD
-        # Detect file format
-        if train_file.endswith('.xls'):
-            print("  📄 Reading Excel files (.xls format with xlrd engine)...")
-=======
         # Detect file format and read accordingly
         if train_file.endswith('.csv'):
             print(" 📄 Reading CSV files...")
@@ -146,7 +141,6 @@ def load_ml1m_data_excel_actual(train_file=None, test_file=None):
             df_test = pd.read_csv(test_file, header=None)
         elif train_file.endswith('.xls'):
             print(" 📄 Reading Excel files (.xls format with xlrd engine)...")
->>>>>>> a26c64ba4e0c218e2e70a11b4b43289584bc49af
             df_train = pd.read_excel(train_file, header=None, engine='xlrd')
             df_test = pd.read_excel(test_file, header=None, engine='xlrd')
         elif train_file.endswith('.xlsx'):

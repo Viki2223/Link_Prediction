@@ -12,10 +12,10 @@ from tabulate import tabulate
 import time
 
 # Imports for models
-from models.gnn import GCNEncoder, LinkPredictor
-from models.trihetgcn import TriHetGCN, run_experiment
-from utils.utils import save_and_plot_results_table, plot_loss_curves, save_model
-from data.load_dataset_excel import load_ml1m_data_excel_actual, find_excel_files
+from gnn import GCNEncoder, LinkPredictor
+from trihetgcn import TriHetGCN, run_experiment
+from utils import save_and_plot_results_table, plot_loss_curves, save_model
+from load_dataset_excel import load_ml1m_data_excel_actual, find_excel_files
 
 # --- Setup ---
 SEED = 42
@@ -45,8 +45,8 @@ def print_progress_bar(iteration, total, prefix='', suffix='', decimals=1, lengt
         print()
 
 def check_dataset_availability():
-    """Check what kind of dataset is available - FIXED"""
-    files_exist, train_file, test_file, found_path = find_excel_files()  # Now correctly receives 4 values
+    """Check what kind of dataset is available"""
+    files_exist, train_file, test_file, found_path = find_excel_files()
     
     if files_exist:
         return "actual", found_path
@@ -54,7 +54,7 @@ def check_dataset_availability():
         return "sample", None
 
 def main():
-    print_banner("🚀 GNN vs TriHetGCN Comparison System (Windows)")
+    print_banner("🚀 GNN vs TriHetGCN Comparison System")
     print(f"🖥️ Using device: {device}")
     
     # Check for dataset availability
@@ -250,8 +250,9 @@ def main():
     
     if dataset_type == "sample":
         print(f"\n💡 Note: Results are from SAMPLE data for testing purposes.")
-        print(f"   To use actual data, place your .xls files in:")
-        print(f"   C:\\Users\\KIIT\\Documents\\Research_Machine_Learning\\Paper_Under_N_Sangita_Mam\\trihetgcn_comparison\\data")
+        print(f"   To use actual data, place your files in the repository's 'data' folder:")
+        print(f"   - data/ml1m_train_d.csv")
+        print(f"   - data/ml1m_test_d.csv")
 
 if __name__ == "__main__":
     main()
