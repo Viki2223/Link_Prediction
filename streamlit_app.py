@@ -93,16 +93,18 @@ def load_models_and_run():
         return False
 
 def check_actual_dataset_files():
-    """Check if actual dataset files exist - WSL compatible"""
+    """Check if actual dataset files exist - Streamlit Cloud compatible"""
     possible_paths = [
-        # WSL path (PRIMARY)
-        '/mnt/c/Users/KIIT/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data',
-        # Native Linux path (fallback)
-        '/home/kiit/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data',
+        # Relative paths for Streamlit Cloud (PRIMARY)
+        './data',
+        'data',
+        # Absolute path relative to current file
+        os.path.join(os.path.dirname(__file__), 'data'),
     ]
     
     for base_path in possible_paths:
-        for ext in ['.xls', '.csv']:
+        # Try CSV first (preferred for Streamlit), then Excel formats
+        for ext in ['.csv', '.xls', '.xlsx']:
             train_file = os.path.join(base_path, f'ml1m_train_d{ext}')
             test_file = os.path.join(base_path, f'ml1m_test_d{ext}')
             
@@ -150,7 +152,7 @@ def create_comparison_chart(results):
         )
     
     fig.update_layout(
-        title_text="Comprehensive Model Performance Comparison (Actual Dataset)",
+        title_text="Comprehensive Model Performance Comparison",
         title_x=0.5,
         height=600,
         showlegend=False
@@ -175,7 +177,7 @@ def create_loss_curve(results):
             ))
     
     fig.update_layout(
-        title="Training Loss Curves (Actual Dataset)",
+        title="Training Loss Curves",
         xaxis_title="Epoch",
         yaxis_title="Loss", 
         height=400,
@@ -195,24 +197,23 @@ def run_training_experiment():
         torch.manual_seed(SEED)
         np.random.seed(SEED)
         
-        status_text.text("🔧 Setting up experiment with actual dataset...")
+        status_text.text("🔧 Setting up experiment...")
         progress_bar.progress(10)
         
         files_exist, train_file, test_file, found_path = check_actual_dataset_files()
         
         if not files_exist:
             st.error("""
-            ❌ **Actual dataset files not found!**
+            ❌ **Dataset files not found!**
             
-            Please place your files at one of these locations:
-            - /mnt/c/Users/KIIT/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data/ml1m_train_d.xls
-            - /mnt/c/Users/KIIT/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data/ml1m_test_d.xls
+            Please ensure your dataset files are in the repository's `data` folder:
+            - `data/ml1m_train_d.csv` (or .xls/.xlsx)
+            - `data/ml1m_test_d.csv` (or .xls/.xlsx)
             
-            Or CSV format (.csv extension)
+            The app will create sample data for demonstration.
             """)
-            return None
         
-        status_text.text(f"📂 Loading dataset from: {found_path}...")
+        status_text.text(f"📂 Loading dataset from: {found_path if files_exist else 'Creating sample data'}...")
         try:
             from data.load_dataset_excel import load_ml1m_data_excel_actual
             train_data, val_data, test_data = load_ml1m_data_excel_actual()
@@ -222,7 +223,10 @@ def run_training_experiment():
             val_data = val_data.to(device) 
             test_data = test_data.to(device)
             
-            st.success(f"✅ Successfully loaded actual dataset from {found_path}!")
+            if files_exist:
+                st.success(f"✅ Successfully loaded dataset from {found_path}!")
+            else:
+                st.warning("⚠️ Using sample dataset for demonstration")
             
         except FileNotFoundError as e:
             st.error(f"❌ Dataset files not found: {str(e)}")
@@ -230,6 +234,8 @@ def run_training_experiment():
             
         except Exception as e:
             st.error(f"❌ Error loading dataset: {str(e)}")
+            import traceback
+            st.error(traceback.format_exc())
             return None
         
         status_text.text("🧠 Initializing models...")
@@ -304,7 +310,7 @@ def main():
     st.markdown("""
     <div style='text-align: center'>
         <h1>🧠 GNN vs TriHetGCN Comparison Dashboard</h1>
-        <p>Interactive comparison of Graph Neural Networks for Link Prediction on <strong>Actual MovieLens Dataset</strong></p>
+        <p>Interactive comparison of Graph Neural Networks for Link Prediction on <strong>MovieLens Dataset</strong></p>
     </div>
     """, unsafe_allow_html=True)
     
@@ -313,20 +319,20 @@ def main():
     files_exist, train_file, test_file, found_path = check_actual_dataset_files()
     
     if not files_exist:
-        st.sidebar.error("❌ Actual Dataset Not Found")
+        st.sidebar.warning("⚠️ Using Sample Dataset")
         st.sidebar.markdown("""
-        **Required Files:**
-        - ml1m_train_d.xls (or .csv)
-        - ml1m_test_d.xls (or .csv)
+        **Dataset Status:**
+        Dataset files not found in repository.
         
-        **WSL Path (Primary):**
-        ```
-        /mnt/c/Users/KIIT/Documents/Research_Machine_Learning/
-        Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data/
-        ```
+        The app will create sample data automatically.
+        
+        **To use your own data:**
+        Add these files to the `data` folder in your repo:
+        - `ml1m_train_d.csv`
+        - `ml1m_test_d.csv`
         """)
     else:
-        st.sidebar.success("✅ Actual Dataset Found")
+        st.sidebar.success("✅ Dataset Found")
         st.sidebar.markdown(f"""
         **Location:** {found_path}
         **Files:**
@@ -339,20 +345,17 @@ def main():
     
     st.sidebar.subheader("🚀 Training")
     
-    if files_exist:
-        if st.sidebar.button("▶️ Start Training", type="primary"):
-            st.session_state.training_results = None
+    if st.sidebar.button("▶️ Start Training", type="primary"):
+        st.session_state.training_results = None
+        
+        with st.spinner("Training models... This may take several minutes"):
+            results = run_training_experiment()
             
-            with st.spinner("Training models... This may take several minutes"):
-                results = run_training_experiment()
-                
-            if results:
-                st.session_state.training_results = results
-                st.success("✅ Training completed successfully!")
-            else:
-                st.error("❌ Training failed!")
-    else:
-        st.sidebar.button("▶️ Cannot Train - Missing Dataset", disabled=True)
+        if results:
+            st.session_state.training_results = results
+            st.success("✅ Training completed successfully!")
+        else:
+            st.error("❌ Training failed!")
     
     if st.sidebar.button("🗑️ Clear Results"):
         st.session_state.training_results = None
@@ -365,7 +368,8 @@ def main():
         st.markdown('<div class="training-results">', unsafe_allow_html=True)
         st.markdown("## 📊 Training Results")
         
-        st.info("🎯 **Results from training on your actual MovieLens dataset**")
+        dataset_type = "your dataset" if files_exist else "sample dataset"
+        st.info(f"🎯 **Results from training on {dataset_type}**")
         
         col1, col2, col3, col4, col5, col6 = st.columns(6)
         
@@ -479,26 +483,7 @@ def main():
         st.markdown('</div>', unsafe_allow_html=True)
     
     else:
-        if files_exist:
-            st.info("👈 Click 'Start Training' in the sidebar to begin the experiment")
-        else:
-            st.error(f"""
-            ❌ **Cannot start training - Actual dataset files not found**
-            
-            **Required Files (WSL):**
-            - `ml1m_train_d.xls` or `ml1m_train_d.csv`
-            - `ml1m_test_d.xls` or `ml1m_test_d.csv`
-            
-            **Expected Location (WSL Primary Path):**
-            ```
-            /mnt/c/Users/KIIT/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data/
-            ```
-            
-            **Or Linux Path:**
-            ```
-            /home/kiit/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data/
-            ```
-            """)
+        st.info("👈 Click 'Start Training' in the sidebar to begin the experiment")
         
         st.markdown("## ℹ️ Project Information")
         
@@ -507,12 +492,12 @@ def main():
         with col1:
             st.markdown("""
             ### 🎯 Features
-            - Actual dataset loading from WSL paths
+            - Dataset loading from repository
             - Real-time training progress tracking
             - Interactive visualizations
             - Comprehensive metrics comparison
             - Model performance analysis
-            - WSL/Ubuntu optimized
+            - Streamlit Cloud optimized
             """)
         
         with col2:
@@ -525,6 +510,14 @@ def main():
             - **Accuracy**: Overall prediction accuracy (0-100%)
             - **F1-Score**: Harmonic mean (0-100%)
             """)
+        
+        st.markdown("### 📝 How to Use")
+        st.markdown("""
+        1. **With Your Own Data**: Place `ml1m_train_d.csv` and `ml1m_test_d.csv` in the `data` folder of your repository
+        2. **Without Data**: The app will automatically create sample data for demonstration
+        3. Click **"Start Training"** in the sidebar to begin the experiment
+        4. View comprehensive results including charts, metrics, and winner analysis
+        """)
 
 if __name__ == "__main__":
     main()
