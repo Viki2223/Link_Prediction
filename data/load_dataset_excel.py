@@ -6,14 +6,17 @@ from torch_geometric.data import Data
 from torch_geometric.transforms import RandomLinkSplit
 
 def get_possible_data_paths():
-    """Get list of possible data paths - WSL compatible"""
+    """Get list of possible data paths - Streamlit Cloud compatible"""
     possible_paths = [
-        # WSL path for Windows C: drive (PRIMARY PATH)
-        '/mnt/c/Users/KIIT/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data',
-        # Native Linux paths (fallback)
-        '/home/kiit/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data',
-        # Relative paths
+        # Relative paths for Streamlit Cloud (PRIMARY)
         './data',
+        'data',
+        # Absolute path relative to current file
+        os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data'),
+        # WSL path for local development
+        '/mnt/c/Users/KIIT/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data',
+        # Native Linux paths
+        '/home/kiit/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data',
         '../data',
     ]
     return possible_paths
@@ -23,8 +26,8 @@ def find_excel_files():
     possible_paths = get_possible_data_paths()
     
     for base_path in possible_paths:
-        # Try both .xls and .csv extensions
-        for ext in ['.xls', '.csv']:
+        # Try multiple extensions: .csv (preferred for Streamlit), .xls, .xlsx
+        for ext in ['.csv', '.xls', '.xlsx']:
             train_file = os.path.join(base_path, f'ml1m_train_d{ext}')
             test_file = os.path.join(base_path, f'ml1m_test_d{ext}')
             
@@ -88,7 +91,7 @@ def create_sample_movielens_data(save_path):
 def load_ml1m_data_excel_actual(train_file=None, test_file=None):
     """
     Loads MovieLens 1M data from rating matrices (User x Item)
-    WSL compatible - searches WSL paths first
+    Streamlit Cloud compatible - searches relative paths first
     """
     
     # Try specified files first
@@ -113,20 +116,9 @@ def load_ml1m_data_excel_actual(train_file=None, test_file=None):
             print("❌ Dataset files not found in any standard location")
             print("📄 Creating sample data for testing...")
             
-            possible_paths = get_possible_data_paths()
-            # Try to create in first writable path
-            sample_path = None
-            for path in possible_paths:
-                try:
-                    os.makedirs(path, exist_ok=True)
-                    sample_path = path
-                    break
-                except:
-                    continue
-            
-            if sample_path is None:
-                sample_path = './data'
-                os.makedirs(sample_path, exist_ok=True)
+            # For Streamlit Cloud, use relative path
+            sample_path = './data'
+            os.makedirs(sample_path, exist_ok=True)
             
             df_train, df_test = create_sample_movielens_data(sample_path)
             train_file = os.path.join(sample_path, 'ml1m_train_d.csv')
@@ -137,8 +129,12 @@ def load_ml1m_data_excel_actual(train_file=None, test_file=None):
     try:
         print("  📄 Reading data files...")
         
-        # Detect file format
-        if train_file.endswith('.xls'):
+        # Detect file format and read accordingly
+        if train_file.endswith('.csv'):
+            print("  📄 Reading CSV files...")
+            df_train = pd.read_csv(train_file, header=None)
+            df_test = pd.read_csv(test_file, header=None)
+        elif train_file.endswith('.xls'):
             print("  📄 Reading Excel files (.xls format with xlrd engine)...")
             df_train = pd.read_excel(train_file, header=None, engine='xlrd')
             df_test = pd.read_excel(test_file, header=None, engine='xlrd')
@@ -146,10 +142,6 @@ def load_ml1m_data_excel_actual(train_file=None, test_file=None):
             print("  📄 Reading Excel files (.xlsx format)...")
             df_train = pd.read_excel(train_file, header=None, engine='openpyxl')
             df_test = pd.read_excel(test_file, header=None, engine='openpyxl')
-        elif train_file.endswith('.csv'):
-            print("  📄 Reading CSV files...")
-            df_train = pd.read_csv(train_file, header=None)
-            df_test = pd.read_csv(test_file, header=None)
         else:
             raise ValueError(f"Unsupported file format: {train_file}")
         
