@@ -194,6 +194,7 @@ class TriHetGCN(nn.Module):
         # Heterogeneous GCN layers
         self.convs = nn.ModuleList()
         
+<<<<<<< HEAD
         # First layer
         self.convs.append(HetGCNConv(in_channels, hidden_channels,
                                    num_types=2, num_relations=2))
@@ -222,6 +223,48 @@ class TriHetGCN(nn.Module):
 
     def forward(self, x, edge_index):
         num_nodes = x.size(0)
+=======
+        # Dropout for regularization
+        self.dropout = nn.Dropout(0.3)
+    
+    def forward(self, x, edge_index):
+        try:
+            # First convolution
+            x = self.conv1(x, edge_index)
+            x = self.bn1(x)
+            x = F.relu(x)
+            x = self.dropout(x)
+            
+            # Second convolution
+            x = self.conv2(x, edge_index)
+            x = self.bn2(x)
+            
+            # Anchor-based attention mechanism
+            attention_scores = self.attention(x)
+            attention_weights = F.softmax(attention_scores, dim=1)
+            
+            # Weighted combination with anchors
+            anchor_contribution = torch.mm(attention_weights, self.anchor_embeddings)
+            x = x + 0.1 * anchor_contribution  # Small weight for anchor contribution
+            
+            return x
+            
+        except RuntimeError as e:
+            print(f"❌ Runtime error in TriHetGCN forward pass: {e}")
+            if "out of memory" in str(e):
+                print("💡 Clearing CUDA cache...")
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                gc.collect()
+            raise e
+
+def train_one_epoch(model, predictor, data, optimizer, device):
+    """Train for one epoch with error handling - FIXED VERSION"""
+    try:
+        model.train()
+        predictor.train()
+        optimizer.zero_grad()
+>>>>>>> a26c64ba4e0c218e2e70a11b4b43289584bc49af
         
         # Compute structural features
         anchor_features = compute_anchor_features(edge_index, num_nodes, self.num_anchors)
@@ -267,6 +310,7 @@ def evaluate_model(encoder, predictor, data, device):
         # Get embeddings
         z = encoder(data.x, data.edge_index)
         
+<<<<<<< HEAD
         # Positive edges
         pos_edge_index = data.edge_label_index[:, data.edge_label == 1]
         pos_pred = predictor(z, pos_edge_index).sigmoid()
@@ -278,6 +322,102 @@ def evaluate_model(encoder, predictor, data, device):
         # Combine predictions and labels
         pred = torch.cat([pos_pred, neg_pred], dim=0).cpu().numpy()
         y = torch.cat([
+=======
+        # FIXED: Handle both split_labels=True and split_labels=False cases
+        if hasattr(data, 'pos_edge_label_index') and hasattr(data, 'neg_edge_label_index'):
+            # Case 1: split_labels=True (separate positive and negative edges)
+            pos_edge_index = data.pos_edge_label_index
+            neg_edge_index = data.neg_edge_label_index
+            
+            # FIXED: Correct predictor call
+            pos_pred = predictor(z, pos_edge_index)
+            neg_pred = predictor(z, neg_edge_index)
+            
+        elif hasattr(data, 'edge_label_index') and hasattr(data, 'edge_label'):
+            # Case 2: split_labels=False (combined edges with labels)
+            edge_index = data.edge_label_index
+            edge_labels = data.edge_label
+            
+            # Split edges based on labels
+            pos_mask = edge_labels == 1
+            neg_mask = edge_labels == 0
+            
+            pos_edge_index = edge_index[:, pos_mask]
+            neg_edge_index = edge_index[:, neg_mask]
+            
+            # FIXED: Correct predictor call
+            pos_pred = predictor(z, pos_edge_index)
+            neg_pred = predictor(z, neg_edge_index)
+            
+        else:
+            raise AttributeError("Data object must have either (pos_edge_label_index, neg_edge_label_index) or (edge_label_index, edge_label)")
+        
+        # Loss calculation
+        pos_loss = F.binary_cross_entropy_with_logits(pos_pred, torch.ones_like(pos_pred))
+        neg_loss = F.binary_cross_entropy_with_logits(neg_pred, torch.zeros_like(neg_pred))
+        loss = pos_loss + neg_loss
+        
+        # Backward pass
+        loss.backward()
+        
+        # Gradient clipping for stability
+        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+        torch.nn.utils.clip_grad_norm_(predictor.parameters(), max_norm=1.0)
+        
+        optimizer.step()
+        
+        return loss.item()
+        
+    except RuntimeError as e:
+        print(f"❌ Error in training epoch: {e}")
+        if "out of memory" in str(e):
+            print("💡 Out of memory during training. Clearing cache...")
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            gc.collect()
+        raise e
+
+@torch.no_grad()
+def evaluate(model, predictor, data, device):
+    """Evaluate model with error handling - FIXED VERSION"""
+    try:
+        model.eval()
+        predictor.eval()
+        
+        z = model(data.x, data.edge_index)
+        
+        # FIXED: Handle both split_labels=True and split_labels=False cases
+        if hasattr(data, 'pos_edge_label_index') and hasattr(data, 'neg_edge_label_index'):
+            # Case 1: split_labels=True (separate positive and negative edges)
+            pos_edge_index = data.pos_edge_label_index
+            neg_edge_index = data.neg_edge_label_index
+            
+            # FIXED: Correct predictor call
+            pos_pred = predictor(z, pos_edge_index)
+            neg_pred = predictor(z, neg_edge_index)
+            
+        elif hasattr(data, 'edge_label_index') and hasattr(data, 'edge_label'):
+            # Case 2: split_labels=False (combined edges with labels)
+            edge_index = data.edge_label_index
+            edge_labels = data.edge_label
+            
+            # Split edges based on labels
+            pos_mask = edge_labels == 1
+            neg_mask = edge_labels == 0
+            
+            pos_edge_index = edge_index[:, pos_mask]
+            neg_edge_index = edge_index[:, neg_mask]
+            
+            # FIXED: Correct predictor call
+            pos_pred = predictor(z, pos_edge_index)
+            neg_pred = predictor(z, neg_edge_index)
+            
+        else:
+            raise AttributeError("Data object must have either (pos_edge_label_index, neg_edge_label_index) or (edge_label_index, edge_label)")
+        
+        pred = torch.cat([pos_pred, neg_pred], dim=0).cpu()
+        y_true = torch.cat([
+>>>>>>> a26c64ba4e0c218e2e70a11b4b43289584bc49af
             torch.ones(pos_pred.size(0)),
             torch.zeros(neg_pred.size(0))
         ], dim=0).cpu().numpy()
@@ -303,12 +443,26 @@ def evaluate_model(encoder, predictor, data, device):
         }
 
 def run_experiment(model_name, encoder, predictor, train_data, val_data, test_data,
+<<<<<<< HEAD
                   device, params, num_epochs):
     """Run training experiment for a model"""
     
     # Set num_users for TriHetGCN if available
     if hasattr(train_data, 'num_users') and hasattr(encoder, 'num_users'):
         encoder.num_users = train_data.num_users
+=======
+                  device, params, num_epochs=30):
+    """Run training experiment with comprehensive error handling - FIXED VERSION"""
+    print(f"\n{'='*60}")
+    print(f"Training {model_name}")
+    print(f"{'='*60}")
+    print(f"⚙️ Learning rate: {params['lr']}")
+    print(f"⚙️ Weight decay: {params['weight_decay']}")
+    if 'num_anchors' in params:
+        print(f"⚙️ Number of anchors: {params['num_anchors']}")
+    print(f"⚙️ Epochs: {num_epochs}")
+    print(f"⚙️ Device: {device}")
+>>>>>>> a26c64ba4e0c218e2e70a11b4b43289584bc49af
     
     # Optimizer
     optimizer = torch.optim.Adam(
@@ -317,10 +471,22 @@ def run_experiment(model_name, encoder, predictor, train_data, val_data, test_da
         weight_decay=params['weight_decay']
     )
     
+<<<<<<< HEAD
     # Loss function
     criterion = nn.BCEWithLogitsLoss()
     
     # Training loop
+=======
+    # Learning rate scheduler
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        optimizer, mode='max', factor=0.5, patience=5, verbose=True
+    )
+    
+    best_val_auc = 0
+    best_model_state = None
+    patience_counter = 0
+    max_patience = 10
+>>>>>>> a26c64ba4e0c218e2e70a11b4b43289584bc49af
     loss_history = []
     best_val_auc = 0
     
