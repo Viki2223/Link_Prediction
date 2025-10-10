@@ -73,8 +73,9 @@ def train_one_epoch(model, predictor, data, optimizer, device):
             pos_edge_index = data.pos_edge_label_index
             neg_edge_index = data.neg_edge_label_index
             
-            pos_pred = predictor(z[pos_edge_index[0]], z[pos_edge_index[1]])
-            neg_pred = predictor(z[neg_edge_index[0]], z[neg_edge_index[1]])
+            # FIXED: Correct predictor call
+            pos_pred = predictor(z, pos_edge_index)
+            neg_pred = predictor(z, neg_edge_index)
             
         elif hasattr(data, 'edge_label_index') and hasattr(data, 'edge_label'):
             # Case 2: split_labels=False (combined edges with labels)
@@ -88,8 +89,9 @@ def train_one_epoch(model, predictor, data, optimizer, device):
             pos_edge_index = edge_index[:, pos_mask]
             neg_edge_index = edge_index[:, neg_mask]
             
-            pos_pred = predictor(z[pos_edge_index[0]], z[pos_edge_index[1]])
-            neg_pred = predictor(z[neg_edge_index[0]], z[neg_edge_index[1]])
+            # FIXED: Correct predictor call
+            pos_pred = predictor(z, pos_edge_index)
+            neg_pred = predictor(z, neg_edge_index)
             
         else:
             raise AttributeError("Data object must have either (pos_edge_label_index, neg_edge_label_index) or (edge_label_index, edge_label)")
@@ -134,8 +136,9 @@ def evaluate(model, predictor, data, device):
             pos_edge_index = data.pos_edge_label_index
             neg_edge_index = data.neg_edge_label_index
             
-            pos_pred = predictor(z[pos_edge_index[0]], z[pos_edge_index[1]])
-            neg_pred = predictor(z[neg_edge_index[0]], z[neg_edge_index[1]])
+            # FIXED: Correct predictor call
+            pos_pred = predictor(z, pos_edge_index)
+            neg_pred = predictor(z, neg_edge_index)
             
         elif hasattr(data, 'edge_label_index') and hasattr(data, 'edge_label'):
             # Case 2: split_labels=False (combined edges with labels)
@@ -149,8 +152,9 @@ def evaluate(model, predictor, data, device):
             pos_edge_index = edge_index[:, pos_mask]
             neg_edge_index = edge_index[:, neg_mask]
             
-            pos_pred = predictor(z[pos_edge_index[0]], z[pos_edge_index[1]])
-            neg_pred = predictor(z[neg_edge_index[0]], z[neg_edge_index[1]])
+            # FIXED: Correct predictor call
+            pos_pred = predictor(z, pos_edge_index)
+            neg_pred = predictor(z, neg_edge_index)
             
         else:
             raise AttributeError("Data object must have either (pos_edge_label_index, neg_edge_label_index) or (edge_label_index, edge_label)")
