@@ -45,8 +45,8 @@ def print_progress_bar(iteration, total, prefix='', suffix='', decimals=1, lengt
         print()
 
 def check_dataset_availability():
-    """Check what kind of dataset is available"""
-    files_exist, train_file, test_file, found_path = find_excel_files()
+    """Check what kind of dataset is available - FIXED"""
+    files_exist, train_file, test_file, found_path = find_excel_files()  # Now correctly receives 4 values
     
     if files_exist:
         return "actual", found_path
@@ -54,7 +54,7 @@ def check_dataset_availability():
         return "sample", None
 
 def main():
-    print_banner("🚀 GNN vs TriHetGCN Comparison System")
+    print_banner("🚀 GNN vs TriHetGCN Comparison System (Windows)")
     print(f"🖥️ Using device: {device}")
     
     # Check for dataset availability
@@ -250,9 +250,8 @@ def main():
     
     if dataset_type == "sample":
         print(f"\n💡 Note: Results are from SAMPLE data for testing purposes.")
-        print(f"   To use actual data, place your files in the repository's 'data' folder:")
-        print(f"   - data/ml1m_train_d.csv")
-        print(f"   - data/ml1m_test_d.csv")
+        print(f"   To use actual data, place your .xls files in:")
+        print(f"   C:\\Users\\KIIT\\Documents\\Research_Machine_Learning\\Paper_Under_N_Sangita_Mam\\trihetgcn_comparison\\data")
 
 if __name__ == "__main__":
     main()
