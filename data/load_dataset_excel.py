@@ -8,14 +8,10 @@ from torch_geometric.transforms import RandomLinkSplit
 def get_possible_data_paths():
     """Get list of possible data paths - Streamlit Cloud compatible"""
     possible_paths = [
-        # Relative paths for Streamlit Cloud (PRIMARY)
         './data',
         'data',
-        # Absolute path relative to current file
         os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data'),
-        # WSL path for local development
         '/mnt/c/Users/KIIT/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data',
-        # Native Linux paths
         '/home/kiit/Documents/Research_Machine_Learning/Paper_Under_N_Sangita_Mam/trihetgcn_comparison/data',
         '../data',
     ]
@@ -26,7 +22,6 @@ def find_excel_files():
     possible_paths = get_possible_data_paths()
     
     for base_path in possible_paths:
-        # Try multiple extensions: .csv (preferred for Streamlit), .xls, .xlsx
         for ext in ['.csv', '.xls', '.xlsx']:
             train_file = os.path.join(base_path, f'ml1m_train_d{ext}')
             test_file = os.path.join(base_path, f'ml1m_test_d{ext}')
@@ -42,9 +37,10 @@ def create_sample_movielens_data(save_path):
     
     np.random.seed(42)
     
-    num_users = 500
-    num_items = 300
-    sparsity = 0.05
+    # SMALLER SAMPLE SIZE FOR MEMORY EFFICIENCY
+    num_users = 300  # Reduced from 500
+    num_items = 200  # Reduced from 300
+    sparsity = 0.04  # Reduced from 0.05
     
     print(f"  👥 Users: {num_users}")
     print(f"  🎬 Items: {num_items}")
