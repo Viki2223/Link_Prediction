@@ -5,14 +5,14 @@ import torch
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-import seaborn as sns
-import plotly.express as px
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import os
+import sys
 import time
-import gc
-from datetime import datetime
+
+# Add parent directory to path for imports
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # Set page config
 st.set_page_config(
@@ -22,7 +22,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Enhanced CSS with black text for metric cards
+# Enhanced CSS
 st.markdown("""
 <style>
     .main > div {
@@ -54,80 +54,40 @@ st.markdown("""
         font-weight: bold !important;
     }
     
-    .stMetric [data-testid="metric-delta"] {
-        color: #2e7d32 !important;
-    }
-    
     .training-results * {
         color: #000000 !important;
-    }
-    
-    .training-results h2, .training-results h3 {
-        color: #000000 !important;
-        font-weight: bold !important;
-    }
-    
-    .stError {
-        background-color: #fee2e2 !important;
-        border: 2px solid #ef4444 !important;
-        color: #991b1b !important;
-    }
-    
-    .stInfo {
-        background-color: #dbeafe !important;
-        border: 2px solid #3b82f6 !important;
-        color: #1e3a8a !important;
     }
 </style>
 """, unsafe_allow_html=True)
 
-def log_memory_usage(stage=""):
-    """Log memory usage for debugging"""
+@st.cache_resource
+def load_models_and_imports():
+    """Load models and imports (cached)"""
     try:
-        import psutil
-        process = psutil.Process()
-        memory_info = process.memory_info()
-        memory_mb = memory_info.rss / 1024 / 1024
-        st.write(f"🧠 Memory ({stage}): {memory_mb:.2f} MB")
-        return memory_mb
-    except:
-        return 0
-
-def clear_memory():
-    """Clear memory cache"""
-    gc.collect()
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
-
-def load_models_and_run():
-    """Load models and run experiments"""
-    try:
-        from gnn import GCNEncoder, LinkPredictor
-        from trihetgcn import TriHetGCN, run_experiment
-        from load_dataset_excel import load_ml1m_data_excel_actual
-        from utils import save_model
-        return True
+        from models.gnn import GCNEncoder, LinkPredictor
+        from models.trihetgcn import TriHetGCN, run_experiment
+        from data.load_dataset_excel import load_ml1m_data_excel_actual, find_excel_files
+        from utils.utils import save_model
+        return True, {
+            'GCNEncoder': GCNEncoder,
+            'LinkPredictor': LinkPredictor,
+            'TriHetGCN': TriHetGCN,
+            'run_experiment': run_experiment,
+            'load_ml1m_data_excel_actual': load_ml1m_data_excel_actual,
+            'find_excel_files': find_excel_files,
+            'save_model': save_model
+        }
     except ImportError as e:
-        st.error(f"Error importing modules: {e}")
-        return False
+        return False, str(e)
 
-def check_actual_dataset_files():
-    """Check if actual dataset files exist - Streamlit Cloud compatible"""
-    possible_paths = [
-        './data',
-        'data',
-        os.path.join(os.path.dirname(__file__), 'data'),
-    ]
+def check_dataset_files():
+    """Check if dataset files exist"""
+    success, imports = load_models_and_imports()
+    if not success:
+        return False, None, None, None
     
-    for base_path in possible_paths:
-        for ext in ['.csv', '.xls', '.xlsx']:
-            train_file = os.path.join(base_path, f'ml1m_train_d{ext}')
-            test_file = os.path.join(base_path, f'ml1m_test_d{ext}')
-            
-            if os.path.exists(train_file) and os.path.exists(test_file):
-                return True, train_file, test_file, base_path
-    
-    return False, None, None, None
+    find_excel_files = imports['find_excel_files']
+    return find_excel_files()
 
 def create_comparison_chart(results):
     """Create interactive comparison charts"""
@@ -180,7 +140,7 @@ def create_loss_curve(results):
     """Create interactive loss curves"""
     fig = go.Figure()
     
-    colors = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728']
+    colors = ['#1f77b4', '#ff7f0e']
     
     for i, (model_name, res) in enumerate(results.items()):
         if 'loss_history' in res:
@@ -203,12 +163,17 @@ def create_loss_curve(results):
     return fig
 
 def run_training_experiment():
-    """Run the actual training experiment on real dataset"""
+    """Run the actual training experiment"""
     progress_bar = st.progress(0)
     status_text = st.empty()
-    memory_text = st.empty()
     
     try:
+        # Load imports
+        success, imports = load_models_and_imports()
+        if not success:
+            st.error(f"❌ Error loading modules: {imports}")
+            return None
+        
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         SEED = 42
         torch.manual_seed(SEED)
@@ -217,72 +182,45 @@ def run_training_experiment():
         status_text.text("🔧 Setting up experiment...")
         progress_bar.progress(10)
         
-        files_exist, train_file, test_file, found_path = check_actual_dataset_files()
+        # Load data
+        status_text.text("📂 Loading dataset...")
+        load_ml1m_data_excel_actual = imports['load_ml1m_data_excel_actual']
         
-        if not files_exist:
-            st.error("""
-            ❌ **Dataset files not found!**
-            
-            Please ensure your dataset files are in the repository's `data` folder:
-            - `data/ml1m_train_d.csv` (or .xls/.xlsx)
-            - `data/ml1m_test_d.csv` (or .xls/.xlsx)
-            
-            The app will create sample data for demonstration.
-            """)
-        
-        # Log initial memory
-        log_memory_usage("Initial")
-        
-        status_text.text(f"📂 Loading dataset from: {found_path if files_exist else 'Creating sample data'}...")
         try:
-            from load_dataset_excel import load_ml1m_data_excel_actual
             train_data, val_data, test_data = load_ml1m_data_excel_actual()
             progress_bar.progress(30)
-            
-            # Log memory after data loading
-            log_memory_usage("After data loading")
             
             train_data = train_data.to(device)
             val_data = val_data.to(device) 
             test_data = test_data.to(device)
             
-            if files_exist:
-                st.success(f"✅ Successfully loaded dataset from {found_path}!")
-            else:
-                st.warning("⚠️ Using sample dataset for demonstration")
-            
-        except FileNotFoundError as e:
-            st.error(f"❌ Dataset files not found: {str(e)}")
-            return None
+            st.success("✅ Successfully loaded dataset!")
             
         except Exception as e:
             st.error(f"❌ Error loading dataset: {str(e)}")
-            import traceback
-            st.error(traceback.format_exc())
             return None
         
+        # Initialize models
         status_text.text("🧠 Initializing models...")
-        from gnn import GCNEncoder, LinkPredictor
-        from trihetgcn import TriHetGCN, run_experiment
+        GCNEncoder = imports['GCNEncoder']
+        LinkPredictor = imports['LinkPredictor']
+        TriHetGCN = imports['TriHetGCN']
+        run_experiment = imports['run_experiment']
         
         in_channels = train_data.x.shape[1]
         HIDDEN_CHANNELS = 64
         OUT_CHANNELS = 32
-        NUM_EPOCHS = 30  # Reduced for faster training
+        NUM_EPOCHS = 50
         
-        # REDUCED PARAMETERS FOR MEMORY EFFICIENCY
         params = {
             "GCN": {"lr": 0.005, "weight_decay": 5e-4},
-            "TriHetGCN": {"lr": 0.001, "weight_decay": 1e-4, "num_anchors": 5},  # Reduced from 10
+            "TriHetGCN": {"lr": 0.001, "weight_decay": 1e-4, "num_anchors": 10},
         }
         
         progress_bar.progress(40)
         
         gcn_encoder = GCNEncoder(in_channels, HIDDEN_CHANNELS, OUT_CHANNELS).to(device)
-        trihetgcn_encoder = TriHetGCN(in_channels, HIDDEN_CHANNELS, OUT_CHANNELS, num_anchors=5).to(device)
-        
-        # Log memory after model initialization
-        log_memory_usage("After model init")
+        trihetgcn_encoder = TriHetGCN(in_channels, HIDDEN_CHANNELS, OUT_CHANNELS, num_anchors=10).to(device)
         
         models_to_run = {
             "GCN": (gcn_encoder, params["GCN"]),
@@ -291,63 +229,40 @@ def run_training_experiment():
         
         final_results = {}
         
+        # Train models
         for i, (model_name, (encoder, model_params)) in enumerate(models_to_run.items()):
             status_text.text(f"🎯 Training {model_name}... (This may take several minutes)")
             progress_bar.progress(50 + i * 25)
             
-            # Clear memory before each model
-            clear_memory()
-            log_memory_usage(f"Before {model_name} training")
-            
             link_predictor = LinkPredictor(OUT_CHANNELS, HIDDEN_CHANNELS, 1).to(device)
             
-            try:
-                result = run_experiment(
-                    model_name=model_name,
-                    encoder=encoder,
-                    predictor=link_predictor,
-                    train_data=train_data,
-                    val_data=val_data,
-                    test_data=test_data,
-                    device=device,
-                    params=model_params,
-                    num_epochs=NUM_EPOCHS
-                )
-                
-                final_results[model_name] = {
-                    'test_auc': result['test_auc'],
-                    'test_ap': result['test_ap'],
-                    'test_precision': result['test_precision'],
-                    'test_recall': result['test_recall'],
-                    'test_accuracy': result['test_accuracy'],
-                    'test_f1': result['test_f1'],
-                    'loss_history': result['loss_history']
-                }
-                
-                log_memory_usage(f"After {model_name} training")
-                
-            except RuntimeError as e:
-                if "out of memory" in str(e):
-                    st.error(f"❌ Out of memory while training {model_name}. Try reducing model size.")
-                    st.info("💡 Suggestions: Reduce num_anchors or hidden_channels")
-                else:
-                    st.error(f"❌ Runtime error in {model_name}: {str(e)}")
-                import traceback
-                st.error(traceback.format_exc())
-                return None
-                
-            except Exception as e:
-                st.error(f"❌ Error training {model_name}: {str(e)}")
-                import traceback
-                st.error(traceback.format_exc())
-                return None
+            result = run_experiment(
+                model_name=model_name,
+                encoder=encoder,
+                predictor=link_predictor,
+                train_data=train_data,
+                val_data=val_data,
+                test_data=test_data,
+                device=device,
+                params=model_params,
+                num_epochs=NUM_EPOCHS
+            )
+            
+            final_results[model_name] = {
+                'test_auc': result['test_auc'],
+                'test_ap': result['test_ap'],
+                'test_precision': result['test_precision'],
+                'test_recall': result['test_recall'],
+                'test_accuracy': result['test_accuracy'],
+                'test_f1': result['test_f1'],
+                'loss_history': result['loss_history']
+            }
         
         status_text.text("✅ Training completed!")
         progress_bar.progress(100)
         time.sleep(1)
         status_text.empty()
         progress_bar.empty()
-        memory_text.empty()
         
         return final_results
         
@@ -361,37 +276,25 @@ def main():
     st.markdown("""
     <div style='text-align: center'>
         <h1>🧠 GNN vs TriHetGCN Comparison Dashboard</h1>
-        <p>Interactive comparison of Graph Neural Networks for Link Prediction on <strong>MovieLens Dataset</strong></p>
+        <p>Interactive comparison of Graph Neural Networks for Link Prediction</p>
     </div>
     """, unsafe_allow_html=True)
     
     st.sidebar.title("🎛️ Controls")
     
-    files_exist, train_file, test_file, found_path = check_actual_dataset_files()
+    # Check for dataset
+    files_exist, train_file, test_file, found_path = check_dataset_files()
     
-    if not files_exist:
-        st.sidebar.warning("⚠️ Using Sample Dataset")
-        st.sidebar.markdown("""
-        **Dataset Status:**
-        Dataset files not found in repository.
-        
-        The app will create sample data automatically.
-        
-        **To use your own data:**
-        Add these files to the `data` folder in your repo:
-        - `ml1m_train_d.csv`
-        - `ml1m_test_d.csv`
-        """)
+    if files_exist:
+        st.sidebar.success("✅ Dataset Files Found")
+        st.sidebar.markdown(f"**Location:** {found_path}")
     else:
-        st.sidebar.success("✅ Dataset Found")
-        st.sidebar.markdown(f"""
-        **Location:** {found_path}
-        **Files:**
-        - ✓ {os.path.basename(train_file)}
-        - ✓ {os.path.basename(test_file)}
-        """)
+        st.sidebar.info("ℹ️ No dataset found - will use sample data")
     
-    if not load_models_and_run():
+    # Load models check
+    success, imports = load_models_and_imports()
+    if not success:
+        st.error(f"❌ Error loading required modules: {imports}")
         st.stop()
     
     st.sidebar.subheader("🚀 Training")
@@ -412,6 +315,7 @@ def main():
         st.session_state.training_results = None
         st.rerun()
     
+    # Display results
     if hasattr(st.session_state, 'training_results') and st.session_state.training_results:
         results = st.session_state.training_results
         
@@ -419,9 +323,7 @@ def main():
         st.markdown('<div class="training-results">', unsafe_allow_html=True)
         st.markdown("## 📊 Training Results")
         
-        dataset_type = "your dataset" if files_exist else "sample dataset"
-        st.info(f"🎯 **Results from training on {dataset_type}**")
-        
+        # Metrics display
         col1, col2, col3, col4, col5, col6 = st.columns(6)
         
         gcn_results = results['GCN']
@@ -454,6 +356,7 @@ def main():
                 </div>
                 """, unsafe_allow_html=True)
         
+        # Charts
         st.markdown("### 📈 Performance Comparison")
         comparison_chart = create_comparison_chart(results)
         st.plotly_chart(comparison_chart, use_container_width=True)
@@ -462,6 +365,7 @@ def main():
         loss_chart = create_loss_curve(results)
         st.plotly_chart(loss_chart, use_container_width=True)
         
+        # Detailed results table
         st.markdown("### 📋 Detailed Results")
         results_df = pd.DataFrame([
             {
@@ -486,51 +390,6 @@ def main():
         
         st.dataframe(results_df, use_container_width=True, hide_index=True)
         
-        st.markdown("### 🏆 Winner Analysis")
-        
-        gcn_wins = 0
-        tri_wins = 0
-        metrics_list = ['test_auc', 'test_ap', 'test_precision', 'test_recall', 'test_accuracy', 'test_f1']
-        metric_names = ['AUC', 'AP', 'Precision', 'Recall', 'Accuracy', 'F1-Score']
-        
-        winner_data = []
-        for metric, name in zip(metrics_list, metric_names):
-            gcn_val = gcn_results[metric] if metric in ['test_precision', 'test_recall', 'test_accuracy', 'test_f1'] else gcn_results[metric] * 100
-            tri_val = tri_results[metric] if metric in ['test_precision', 'test_recall', 'test_accuracy', 'test_f1'] else tri_results[metric] * 100
-            
-            if tri_val > gcn_val:
-                winner = "🟢 TriHetGCN"
-                winner_emoji = "🎯"
-                tri_wins += 1
-                improvement = tri_val - gcn_val
-            elif gcn_val > tri_val:
-                winner = "🔵 GCN"
-                winner_emoji = "🎯"
-                gcn_wins += 1
-                improvement = gcn_val - tri_val
-            else:
-                winner = "🤝 Tie"
-                winner_emoji = "⚖️"
-                improvement = 0
-            
-            winner_data.append({
-                'Metric': f"{winner_emoji} {name}",
-                'GCN': f"{gcn_val:.2f}%",
-                'TriHetGCN': f"{tri_val:.2f}%",
-                'Winner': winner,
-                'Improvement': f"+{improvement:.2f}%" if improvement > 0 else "0.00%"
-            })
-        
-        winner_df = pd.DataFrame(winner_data)
-        st.dataframe(winner_df, use_container_width=True, hide_index=True)
-        
-        if tri_wins > gcn_wins:
-            st.success(f"🏆 **Overall Winner: TriHetGCN** (wins in {tri_wins}/{len(metrics_list)} metrics)")
-        elif gcn_wins > tri_wins:
-            st.success(f"🏆 **Overall Winner: GCN** (wins in {gcn_wins}/{len(metrics_list)} metrics)")
-        else:
-            st.info("🤝 **It's a tie!** Both models perform equally well")
-        
         st.markdown('</div>', unsafe_allow_html=True)
     
     else:
@@ -543,13 +402,12 @@ def main():
         with col1:
             st.markdown("""
             ### 🎯 Features
-            - Dataset loading from repository
-            - Real-time training progress tracking
+            - Automatic dataset detection
+            - Sample data generation if needed
+            - Real-time training progress
             - Interactive visualizations
             - Comprehensive metrics comparison
-            - Model performance analysis
-            - Streamlit Cloud optimized
-            - Memory-efficient training
+            - Cloud deployment ready
             """)
         
         with col2:
@@ -562,16 +420,6 @@ def main():
             - **Accuracy**: Overall prediction accuracy (0-100%)
             - **F1-Score**: Harmonic mean (0-100%)
             """)
-        
-        st.markdown("### 📝 How to Use")
-        st.markdown("""
-        1. **With Your Own Data**: Place `ml1m_train_d.csv` and `ml1m_test_d.csv` in the `data` folder of your repository
-        2. **Without Data**: The app will automatically create sample data for demonstration
-        3. Click **"Start Training"** in the sidebar to begin the experiment
-        4. View comprehensive results including charts, metrics, and winner analysis
-        
-        **Note**: Training has been optimized for Streamlit Cloud with reduced epochs (30) and anchors (5) for memory efficiency.
-        """)
 
 if __name__ == "__main__":
     main()
